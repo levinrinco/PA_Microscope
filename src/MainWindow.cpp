@@ -751,6 +751,18 @@ void MainWindow::onScanStart()
         return;
     }
 
+    // Starting a scan takes the acquisition tty back from the serial debug
+    // assistant. Closing the dialog releases the debug port; its
+    // portStateChanged handler reopens the acquisition port synchronously.
+    if (!m_fpga->isOpen() && m_serialDebug && m_serialDebug->isPortOpen()) {
+        const QString selected = ui->comboSerialPort->currentData().toString();
+        if (SerialDebugDialog::normalizedPortName(m_serialDebug->portName()) ==
+            SerialDebugDialog::normalizedPortName(selected)) {
+            qInfo() << "Closing serial debug assistant to hand the tty back for the scan";
+            m_serialDebug->close();
+        }
+    }
+
     if (!m_fpga->isOpen()) {
         const QString port = ui->comboSerialPort->currentData().toString();
         const QString hint = port.isEmpty()
@@ -1971,6 +1983,30 @@ void MainWindow::onSettingsCard()
     }
 }
 
+bool MainWindow::releaseAcquisitionSerial(QString *releasedPort, QString *error)
+{
+    if (releasedPort) releasedPort->clear();
+    if (error) error->clear();
+
+    // Never take the serial line away while a scan or its worker is running:
+    // FPGA start/stop commands would have nowhere to go.
+    if (m_scanCtrl->isRunning() || m_workerThread->isRunning()) {
+        if (error) *error = tr("扫描进行中，不能释放采集卡串口。请先停止扫描。");
+        return false;
+    }
+    if (!m_fpga->isOpen())
+        return false;
+
+    const QString port = m_fpga->portName();
+    // Stop a manually free-running FPGA before the tty changes owner; otherwise
+    // it would keep acquiring with nobody able to send F0 until restored.
+    m_fpga->sendStop();
+    m_fpga->closePort();
+    if (releasedPort) *releasedPort = port;
+    qInfo() << "Serial debug assistant released acquisition port" << port;
+    return true;
+}
+
 void MainWindow::onSerialDebugAssistant()
 {
     if (!m_serialDebug) {
@@ -2000,28 +2036,42 @@ void MainWindow::onSerialDebugAssistant()
                 this, [this] {
             if (!m_serialDebug)
                 return;
-            // Never release the serial line while a scan or the worker is
-            // running: FPGA start/stop commands would have nowhere to go.
-            if (m_scanCtrl->isRunning() || m_workerThread->isRunning()) {
-                QMessageBox::warning(this, tr("扫描进行中"),
-                                     tr("请先停止扫描，再释放采集卡串口。"));
-                return;
-            }
-            if (m_fpga->isOpen()) {
-                const QString port = m_fpga->portName();
-                // Stop a manually free-running FPGA before the tty changes
-                // owner; otherwise it would keep acquiring with nobody able to
-                // send F0 until the port is restored.
-                m_fpga->sendStop();
-                m_fpga->closePort();
-                qInfo() << "Serial debug assistant released acquisition port" << port;
-            }
+            QString released, why;
+            if (!releaseAcquisitionSerial(&released, &why) && !why.isEmpty())
+                QMessageBox::warning(this, tr("无法释放采集卡串口"), why);
         });
     }
+
+    const bool wasOpen = m_serialDebug->isPortOpen();
     m_serialDebug->setAcquisitionPort(m_fpga->isOpen() ? m_fpga->portName() : QString());
     m_serialDebug->show();
     m_serialDebug->raise();
     m_serialDebug->activateWindow();
+
+    // Already connected: the menu only brings the assistant forward.
+    if (wasOpen)
+        return;
+
+    // Otherwise take the acquisition tty automatically so the operator can
+    // type and send immediately, without a separate release/connect step.
+    QString port;
+    if (m_fpga->isOpen()) {
+        QString why;
+        if (!releaseAcquisitionSerial(&port, &why)) {
+            if (!why.isEmpty()) {
+                m_serialDebug->setAcquisitionPort(
+                    m_fpga->isOpen() ? m_fpga->portName() : QString());
+                QMessageBox::information(this, tr("串口调试助手"), why);
+            }
+            return;
+        }
+        m_serialDebug->setAcquisitionPort(QString());
+    } else {
+        port = ui->comboSerialPort->currentData().toString();
+    }
+
+    if (!m_serialDebug->takeOverAndOpen(port))
+        qInfo() << "Serial debug assistant auto-open failed";
 }
 
 void MainWindow::onAbout()

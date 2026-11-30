@@ -42,6 +42,10 @@ public:
     bool isPortOpen() const;
     QString portName() const;
 
+    /// 主窗口自动接管采集卡串口后调用：选中端口、打开串口，并把焦点放到发送框。
+    /// 返回 false 表示打开失败；错误显示在对话框状态栏。
+    bool takeOverAndOpen(const QString &preferredPort = QString());
+
     /// 把串口名规范化为可比较的设备标识：
     /// ttyUSB0 / /dev/ttyUSB0 / /dev/serial/by-id/... 指向同一 tty；
     /// Windows 上 COM3 与 \\.\COM3 也视为同一端口。

@@ -467,6 +467,32 @@ void SerialDebugDialog::togglePort()
         openPort();
 }
 
+bool SerialDebugDialog::takeOverAndOpen(const QString &preferredPort)
+{
+    if (m_serial.isOpen()) {
+        m_sendEdit->setFocus();
+        m_sendEdit->selectAll();
+        return true;
+    }
+
+    const QString port = preferredPort.trimmed();
+    if (!port.isEmpty()) {
+        const int index = m_portCombo->findData(port);
+        if (index >= 0)
+            m_portCombo->setCurrentIndex(index);
+        else
+            m_portCombo->setEditText(port);
+    }
+
+    openPort();
+    if (!m_serial.isOpen())
+        return false;
+
+    m_sendEdit->setFocus();
+    m_sendEdit->selectAll();
+    return true;
+}
+
 QString SerialDebugDialog::normalizedPortName(const QString &name)
 {
     QString trimmed = name.trimmed();

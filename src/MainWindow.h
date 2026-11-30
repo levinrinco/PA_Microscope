@@ -74,6 +74,10 @@ private slots:
     void onAbout();
 
 private:
+    /// 释放采集卡串口供调试助手使用；扫描进行中拒绝。
+    /// 成功时 releasedPort 为原采集卡端口；失败时 error 给出原因。
+    bool releaseAcquisitionSerial(QString *releasedPort, QString *error);
+
     void setupStatusBar();
     void setupConnections();
     void initializeCard();
